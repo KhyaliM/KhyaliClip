@@ -155,6 +155,23 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 6500): Promise<Reco
   }
 }
 
+async function fetchPlatformMetadata(
+  platform: Exclude<MediaPlatform, 'direct' | 'unknown'>,
+  mediaUrl: string,
+  publicFallback?: string
+): Promise<Record<string, unknown> | null> {
+  const localEndpoint = `/api/metadata?platform=${encodeURIComponent(platform)}&url=${encodeURIComponent(mediaUrl)}`;
+  const localData = await fetchJsonWithTimeout(localEndpoint, 9000);
+  if (localData?.status === 'metadata') return localData;
+  if (localData?.status === 'integration_required') return localData;
+
+  // Local Vite preview has no Pages Functions; use official public oEmbed where available.
+  if (publicFallback && (platform === 'youtube' || platform === 'tiktok')) {
+    return fetchJsonWithTimeout(publicFallback);
+  }
+  return localData;
+}
+
 function getFileExtensionLabel(url: string, mime?: string): string {
   if (mime) {
     if (mime.includes('webm')) return 'WEBM';
@@ -208,18 +225,7 @@ export async function analyzeMediaUrl(rawUrl: string): Promise<MediaAnalysisResu
             note: 'Exact source file hosted at the provided direct URL.',
           },
         ]
-      : [
-          {
-            id: `direct-unverified-${filename}`,
-            label: 'Original Source Link',
-            resolution: 'Metadata blocked by host CORS',
-            format: fileExt,
-            fileSize: formatBytes(head.contentLength),
-            downloadUrl: url,
-            authorized: true,
-            note: 'Only save files you own or have explicit permission to download.',
-          },
-        ];
+      : [];
 
     return {
       id: generateId(),
@@ -234,10 +240,10 @@ export async function analyzeMediaUrl(rawUrl: string): Promise<MediaAnalysisResu
       aspectRatio,
       mimeType: head.contentType || `video/${fileExt.toLowerCase()}`,
       fileSizeFormatted: formatBytes(head.contentLength),
-      status: 'direct-authorized',
+      status: probe.playable ? 'direct-authorized' : 'unsupported',
       sourceNotice: probe.playable
-        ? 'Direct video metadata was read right in your browser. Verify that you have permission to save or reuse this file before downloading.'
-        : 'This direct link points to a video file, though the host prevented browser metadata inspection (CORS or hotlink rules). You can still open the source directly if you have access.',
+        ? 'Video metadata was read in your browser. The detected source resolution is shown below; only save files you own or have permission to download.'
+        : 'The host did not allow browser playback or metadata inspection. No resolution or download option is shown because the file could not be verified. You can try opening the original source link.',
       qualities: qualityOptions,
       analyzedAt,
     };
@@ -246,7 +252,7 @@ export async function analyzeMediaUrl(rawUrl: string): Promise<MediaAnalysisResu
   // 2. YouTube (official public oEmbed only — never bypasses restrictions)
   if (validation.platform === 'youtube') {
     const oembedUrl = `https://www.youtube.com/oembed?url=${encodeURIComponent(url)}&format=json`;
-    const data = await fetchJsonWithTimeout(oembedUrl);
+    const data = await fetchPlatformMetadata('youtube', url, oembedUrl);
 
     const safeThumb =
       data && typeof data.thumbnail_url === 'string' && isSafeHttpUrl(data.thumbnail_url)
@@ -292,7 +298,7 @@ export async function analyzeMediaUrl(rawUrl: string): Promise<MediaAnalysisResu
   // 3. TikTok (official public oEmbed when CORS permits)
   if (validation.platform === 'tiktok') {
     const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`;
-    const data = await fetchJsonWithTimeout(oembedUrl);
+    const data = await fetchPlatformMetadata('tiktok', url, oembedUrl);
     const hasMetadata = Boolean(data && typeof data.title === 'string');
     const safeThumb =
       data && typeof data.thumbnail_url === 'string' && isSafeHttpUrl(data.thumbnail_url)
@@ -331,21 +337,34 @@ export async function analyzeMediaUrl(rawUrl: string): Promise<MediaAnalysisResu
     };
   }
 
-  // 4. Facebook (Meta Graph API placeholder — requires app review & auth token)
+  // 4. Facebook (official Meta oEmbed through the server-side Pages Function)
   if (validation.platform === 'facebook') {
+    const data = await fetchPlatformMetadata('facebook', url);
+    const hasMetadata = data?.status === 'metadata' && typeof data.title === 'string';
+    const safeThumb =
+      data && typeof data.thumbnail_url === 'string' && isSafeHttpUrl(data.thumbnail_url)
+        ? data.thumbnail_url
+        : undefined;
+
     return {
       id: generateId(),
       url,
       platform: 'facebook',
       platformLabel: PLATFORM_LABELS.facebook,
-      title: validation.mediaId ? `Facebook Video (${validation.mediaId})` : 'Facebook Video Link',
+      title: hasMetadata ? String(data.title) : validation.mediaId ? `Facebook Video (${validation.mediaId})` : 'Facebook Video Link',
+      author: hasMetadata && typeof data.author_name === 'string' ? data.author_name : undefined,
+      authorUrl: hasMetadata && typeof data.author_url === 'string' && isSafeHttpUrl(data.author_url) ? data.author_url : undefined,
+      thumbnailUrl: safeThumb,
       mediaId: validation.mediaId,
-      status: 'integration-required',
-      sourceNotice:
-        'Facebook URL recognized and validated. Retrieving Facebook video thumbnails, titles, or creator-owned files requires an authenticated Meta Graph API integration with oEmbed Read permissions. KhyaliClip does not scrape private pages or login-walled posts.',
+      status: hasMetadata ? 'metadata-only' : 'integration-required',
+      sourceNotice: hasMetadata
+        ? 'Public metadata retrieved through Meta’s official oEmbed service. Download options are shown only when Meta provides an authorized media file.'
+        : typeof data?.message === 'string'
+          ? data.message
+          : 'Facebook link recognized. Configure Meta app credentials in Cloudflare Pages to enable official public oEmbed metadata. Private or restricted videos remain unavailable.',
       integrationHint: INTEGRATION_CONFIG.metaEndpoint
         ? 'Configured Meta proxy endpoint detected.'
-        : 'Set VITE_META_API_ENDPOINT to link an approved Meta Graph API server proxy.',
+        : 'Optional Cloudflare Pages secrets: META_APP_ID and META_APP_SECRET.',
       officialExportUrl: 'https://www.facebook.com/settings?tab=your_facebook_information',
       officialExportLabel: 'Facebook Download Tool',
       qualities: [],
@@ -353,143 +372,36 @@ export async function analyzeMediaUrl(rawUrl: string): Promise<MediaAnalysisResu
     };
   }
 
-  // 5. Instagram (Meta Instagram Graph API placeholder)
+  // 5. Instagram (official Meta oEmbed through the server-side Pages Function)
+  const data = await fetchPlatformMetadata('instagram', url);
+  const hasMetadata = data?.status === 'metadata' && typeof data.title === 'string';
+  const safeThumb =
+    data && typeof data.thumbnail_url === 'string' && isSafeHttpUrl(data.thumbnail_url)
+      ? data.thumbnail_url
+      : undefined;
+
   return {
     id: generateId(),
     url,
     platform: 'instagram',
     platformLabel: PLATFORM_LABELS.instagram,
-    title: validation.mediaId ? `Instagram Media (${validation.mediaId})` : 'Instagram Video / Reel Link',
+    title: hasMetadata ? String(data.title) : validation.mediaId ? `Instagram Media (${validation.mediaId})` : 'Instagram Video / Reel Link',
+    author: hasMetadata && typeof data.author_name === 'string' ? data.author_name : undefined,
+    authorUrl: hasMetadata && typeof data.author_url === 'string' && isSafeHttpUrl(data.author_url) ? data.author_url : undefined,
+    thumbnailUrl: safeThumb,
     mediaId: validation.mediaId,
-    status: 'integration-required',
-    sourceNotice:
-      'Instagram URL recognized and validated. Accessing Instagram metadata or authorized creator downloads requires the official Meta Instagram Graph API. Private profiles, Stories, and restricted Reels are never bypassed.',
+    status: hasMetadata ? 'metadata-only' : 'integration-required',
+    sourceNotice: hasMetadata
+      ? 'Public metadata retrieved through Meta’s official Instagram oEmbed service. Download options are shown only when an authorized media file is available.'
+      : typeof data?.message === 'string'
+        ? data.message
+        : 'Instagram link recognized. Configure Meta app credentials in Cloudflare Pages to enable official public oEmbed metadata. Private profiles and restricted content remain unavailable.',
     integrationHint: INTEGRATION_CONFIG.metaEndpoint
       ? 'Configured Meta proxy endpoint detected.'
-      : 'Set VITE_META_API_ENDPOINT to link an approved Meta Graph API server proxy.',
+      : 'Optional Cloudflare Pages secrets: META_APP_ID and META_APP_SECRET.',
     officialExportUrl: 'https://accountscenter.instagram.com/info_and_permissions/',
     officialExportLabel: 'Instagram Data Export',
     qualities: [],
     analyzedAt,
   };
-}
-
-/**
- * Provides an honest, clearly labeled local demo inspection so visitors can
- * explore KhyaliClip's preview UI and resolution selector without connecting
- * external servers or fabricating real third-party download links.
- */
-export function buildSamplePreviewResult(): MediaAnalysisResult {
-  return {
-    id: `kc-sample-${Date.now()}`,
-    url: 'https://khyaliclip.pages.dev/sample/optics-reel-demo.mp4',
-    platform: 'direct',
-    platformLabel: 'Sample Preview',
-    title: 'Optical Lens Reel — Authorized Sample Preview',
-    author: 'KhyaliClip Demo Library',
-    thumbnailUrl: '/src/assets/images/media_archive_preview_1798039019003.jpg',
-    durationSeconds: 134,
-    durationFormatted: '2:14',
-    resolution: '1920 × 1080',
-    aspectRatio: 'Landscape (16:9)',
-    mimeType: 'video/mp4',
-    fileSizeFormatted: 'Demo metadata only',
-    status: 'sample-preview',
-    sourceNotice:
-      'This is an interactive sample preview showing how KhyaliClip renders authorized media metadata and resolution tiers. Paste your own direct .mp4/.webm URL to inspect real file dimensions, duration, and browser-native playback.',
-    qualities: [
-      {
-        id: 'sample-1080p',
-        label: '1080p (Full HD)',
-        resolution: '1920 × 1080',
-        format: 'MP4',
-        fileSize: 'Sample only',
-        authorized: false,
-        note: 'Connect an authorized direct URL to enable real file saving.',
-      },
-      {
-        id: 'sample-720p',
-        label: '720p (HD)',
-        resolution: '1280 × 720',
-        format: 'MP4',
-        fileSize: 'Sample only',
-        authorized: false,
-        note: 'Connect an authorized direct URL to enable real file saving.',
-      },
-      {
-        id: 'sample-480p',
-        label: '480p (SD)',
-        resolution: '854 × 480',
-        format: 'WEBM',
-        fileSize: 'Sample only',
-        authorized: false,
-        note: 'Shown only when an authorized source provides this variant.',
-      },
-      {
-        id: 'sample-360p',
-        label: '360p',
-        resolution: '640 × 360',
-        format: 'MP4',
-        fileSize: 'Sample only',
-        authorized: false,
-        note: 'Shown only when an authorized source provides this variant.',
-      },
-      {
-        id: 'sample-144p',
-        label: '144p',
-        resolution: '256 × 144',
-        format: 'MP4',
-        fileSize: 'Sample only',
-        authorized: false,
-        note: 'Low-bandwidth preview tier.',
-      },
-    ],
-    analyzedAt: new Date().toISOString(),
-    isDemoSample: true,
-  };
-}
-
-export async function triggerDirectDownload(
-  url: string,
-  filename: string
-): Promise<{ mode: 'blob' | 'anchor' | 'blocked'; message: string }> {
-  if (!isSafeHttpUrl(url)) {
-    return { mode: 'blocked', message: 'Refused to open an unsafe URL protocol.' };
-  }
-
-  // Try blob download first so cross-origin headers force a clean filename save when CORS permits
-  try {
-    const response = await fetch(url);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const blob = await response.blob();
-    const objectUrl = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = objectUrl;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-    return {
-      mode: 'blob',
-      message: `Saved ${filename} using your browser download manager.`,
-    };
-  } catch {
-    // Graceful fallback: open direct file in a safe anchor without claiming guaranteed download
-    const link = document.createElement('a');
-    link.href = url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    return {
-      mode: 'anchor',
-      message:
-        'Opened the authorized source URL in a new tab. Cross-origin rules prevented direct browser saving—use the player menu or Ctrl/Cmd+S to save locally.',
-    };
-  }
 }
