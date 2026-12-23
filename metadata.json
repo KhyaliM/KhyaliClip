@@ -1,6 +1,0 @@
-{
-  "name": "KhyaliClip",
-  "description": "Your Media. Your Choice. Inspect, preview, and organize authorized video links from YouTube, TikTok, Facebook, Instagram, and direct media URLs with KhyaliClip.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
