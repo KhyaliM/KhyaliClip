@@ -37,9 +37,12 @@ export async function onRequestGet({ request, env }) {
     return json({ error: "Invalid media URL." }, 400);
   }
 
-  if (mediaUrl.protocol !== "https:" || !hostMatches(mediaUrl.hostname.toLowerCase(), PLATFORM_HOSTS[platform])) {
+  if ((mediaUrl.protocol !== "https:" && mediaUrl.protocol !== "http:") ||
+      !hostMatches(mediaUrl.hostname.toLowerCase(), PLATFORM_HOSTS[platform])) {
     return json({ error: "The URL does not match the selected platform." }, 400);
   }
+  // Always contact platform APIs over HTTPS, even if a user pasted an older HTTP link.
+  mediaUrl.protocol = "https:";
 
   let endpoint;
   if (platform === "youtube") {
