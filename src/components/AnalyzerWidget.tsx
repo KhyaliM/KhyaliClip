@@ -94,7 +94,7 @@ export const AnalyzerWidget: React.FC<AnalyzerWidgetProps> = ({
         onNotify({
           type: 'info',
           title: `${analyzed.platformLabel} link validated`,
-          description: 'Authorized API proxy required for full metadata.',
+          description: analyzed.sourceNotice,
         });
       }
     } catch (err) {
@@ -371,7 +371,7 @@ export const AnalyzerWidget: React.FC<AnalyzerWidgetProps> = ({
                     )}
                   </div>
                   <p className="text-xs font-medium text-slate-300 max-w-[220px] leading-relaxed">
-                    {result.platformLabel} preview requires authorized API media access
+                    {result.platform === 'direct' ? 'The source did not allow browser preview or metadata access' : `${result.platformLabel} preview requires authorized API media access`}
                   </p>
                 </div>
               )}
@@ -393,7 +393,7 @@ export const AnalyzerWidget: React.FC<AnalyzerWidgetProps> = ({
                         ? 'Public metadata only'
                         : result.status === 'sample-preview'
                           ? 'Interactive demo preview'
-                          : 'API integration required'}
+                          : result.platform === 'direct' ? 'Source not accessible' : 'API integration required'}
                   </span>
                   {result.resolution && (
                     <>
