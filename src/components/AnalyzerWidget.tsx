@@ -132,7 +132,7 @@ export const AnalyzerWidget: React.FC<AnalyzerWidgetProps> = ({
       onNotify({
         type: 'success',
         title: 'Link pasted',
-        description: 'Select Analyze to inspect the URL.',
+        description: 'Tap Check Link to inspect the video and show any available download options.',
       });
     } catch {
       onNotify({
@@ -257,7 +257,7 @@ export const AnalyzerWidget: React.FC<AnalyzerWidgetProps> = ({
                   <span>Checking link...</span>
                 </>
               ) : (
-                <span>Download</span>
+                <span>Check Link</span>
               )}
             </button>
           </div>
