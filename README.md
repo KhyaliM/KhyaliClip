@@ -2,15 +2,15 @@
 
 **Your Media. Your Choice.**
 
-KhyaliClip is a responsive React + TypeScript media link analyzer and creator workflow platform designed for inspecting, previewing, and organizing authorized video links from direct media URLs and official platform integrations.
+KhyaliClip is a responsive, single-page React + TypeScript media link checker for inspecting direct video files and reading public metadata through official platform oEmbed services. Direct-file downloads are enabled only after browser playback and metadata inspection succeed.
 
 > **Compliance Notice:** KhyaliClip respects platform terms of service, copyright law, and access controls. It never bypasses DRM, login walls, private streams, or platform restrictions. Download options appear only for authorized direct media URLs or officially permitted integrations where you hold permission to save the file.
 
 ## Features
 
 - **Video Link Analyzer:** Strict URL validation, automatic platform detection (YouTube, TikTok, Facebook, Instagram, Direct Video URLs), live browser metadata inspection for direct videos, and authorized oEmbed metadata lookup where supported.
-- **Direct Media Support:** Preview and save `.mp4`, `.webm`, `.mov`, `.m4v`, and `.ogv` files you own or are permitted to download, displaying real duration and resolution read directly from the media stream.
-- **10 Complete Pages:** Home, YouTube Tools, TikTok Tools, Facebook Tools, Instagram Tools, How to Use, About Us, Contact Us, Privacy Policy, and Terms of Service.
+- **Direct Media Support:** Preview and save `.mp4`, `.webm`, `.mov`, `.m4v`, and `.ogv` files you own or are permitted to download. The browser reports the actual source dimensions and duration when the host permits inspection; inaccessible files do not receive invented qualities or download buttons.
+- **Single-page workflow:** Paste a supported link, identify the platform, inspect the metadata result, and follow an official creator export route where available.
 - **Local Privacy-First Storage:** Analysis history, filters, and light/dark theme preferences are saved strictly in browser `localStorage` with one-click clear history.
 - **SEO & Accessibility Ready:** Dynamic per-page titles and meta descriptions, Open Graph/Twitter cards, JSON-LD structured data, `sitemap.xml`, `robots.txt`, semantic landmarks, keyboard focus rings, and WCAG-compliant contrast.
 
@@ -36,17 +36,14 @@ npm run lint
 
 ## Official API Integration Placeholders
 
-KhyaliClip runs completely free on the frontend without paid APIs or subscriptions. Public oEmbed lookup is attempted directly for supported links when CORS allows.
+KhyaliClip runs completely free on the frontend without paid APIs or subscriptions. Cloudflare Pages Functions provide a same-origin server-side metadata proxy for official public oEmbed endpoints. YouTube and TikTok public oEmbed can work without credentials. Facebook and Instagram official oEmbed require Meta app credentials. This proxy returns metadata only; it does not extract platform video streams.
 
-To connect authorized creator APIs in production (for your own videos or apps with approved platform access):
+For Facebook and Instagram public oEmbed metadata, add these in Cloudflare Pages → Settings → Variables and Secrets (use a secret for the app secret):
 
-1. Copy `.env.example` to `.env` for local development.
-2. Never place private OAuth client secrets inside `VITE_*` variables (they are bundled into browser code).
-3. Proxy authenticated calls through a **Cloudflare Pages Function** (`/functions/api/*`) or serverless endpoint and set the endpoint URL in:
-   - `VITE_YOUTUBE_API_ENDPOINT` (YouTube Data API v3)
-   - `VITE_TIKTOK_API_ENDPOINT` (TikTok Display API)
-   - `VITE_META_API_ENDPOINT` (Meta Graph API for Facebook & Instagram)
-   - `VITE_CONTACT_FORM_ENDPOINT` (optional form handler)
+- `META_APP_ID`: your Meta developer app ID.
+- `META_APP_SECRET`: your Meta developer app secret (store as a secret; never expose it in frontend `VITE_*` variables).
+
+The Pages Function at `functions/api/metadata.js` calls official oEmbed endpoints only. Without Meta credentials, Facebook and Instagram links are still recognized, but their public metadata will report that configuration is required. YouTube and TikTok public oEmbed lookups need no credentials. None of these APIs provides arbitrary third-party video download streams; official platform restrictions remain in place.
 
 ## Deploy Free on GitHub + Cloudflare Pages
 
