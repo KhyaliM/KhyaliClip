@@ -254,10 +254,10 @@ export const AnalyzerWidget: React.FC<AnalyzerWidgetProps> = ({
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-                  <span>Analyzing...</span>
+                  <span>Checking link...</span>
                 </>
               ) : (
-                <span>Analyze</span>
+                <span>Download</span>
               )}
             </button>
           </div>
@@ -283,13 +283,7 @@ export const AnalyzerWidget: React.FC<AnalyzerWidgetProps> = ({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={handleLoadSample}
-            className="self-start sm:self-auto text-blue-600 hover:text-blue-700 dark:text-sky-400 dark:hover:text-sky-300 font-medium underline underline-offset-4 decoration-blue-600/30 dark:decoration-sky-400/30 hover:decoration-current whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
-          >
-            Preview sample layout
-          </button>
+
         </div>
 
         {/* Validation Error Alert */}
@@ -575,11 +569,7 @@ export const AnalyzerWidget: React.FC<AnalyzerWidgetProps> = ({
           )}
 
           {/* Integration hint footer when third-party proxy isn't connected */}
-          {result.integrationHint && (
-            <div className="border-t border-slate-200 dark:border-[#162442] px-5 sm:px-6 py-3 bg-slate-50/70 dark:bg-[#081020] text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
-              <span>Developer integration note: {result.integrationHint}</span>
-            </div>
-          )}
+
         </section>
       )}
     </div>
